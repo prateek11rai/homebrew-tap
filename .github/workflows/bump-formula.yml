@@ -50,20 +50,36 @@ jobs:
             python3 .github/scripts/bump.py --package "${{ inputs.package }}"
           fi
 
+      # brew audit/install/test reject file paths; formulae must be addressed
+      # by name from a tap, so expose this checkout (with the bump) as the tap.
+      - name: Link checkout as the prateek11rai/tap tap
+        if: steps.bumper.outputs.updated == 'true'
+        run: |
+          TAP_DIR="$(brew --repository)/Library/Taps/prateek11rai/homebrew-tap"
+          mkdir -p "$(dirname "$TAP_DIR")"
+          rm -rf "$TAP_DIR"
+          ln -s "$GITHUB_WORKSPACE" "$TAP_DIR"
+          brew tap | grep -qx 'prateek11rai/tap'
+          # Newer Homebrew refuses to load formulae from untrusted non-official taps
+          if brew commands --quiet | grep -qx trust; then
+            brew trust --tap prateek11rai/tap
+          fi
+
       - name: Audit, Build and Test Updated Formulas
         if: steps.bumper.outputs.updated == 'true'
         run: |
-          # Identify all modified or created formula .rb files
-          UPDATED_FORMULAS=$(git status --porcelain | grep -E 'Formula/.*\.rb$' | awk '{print $2}')
-          
+          # Modified (M) and newly created (??) formula files
+          UPDATED_FORMULAS=$(git status --porcelain -- Formula | awk '{print $2}' | grep -E '\.rb$' || true)
+
           if [ -z "$UPDATED_FORMULAS" ]; then
             echo "No formula files modified. Exiting cleanly."
             exit 0
           fi
 
-          for FORMULA in $UPDATED_FORMULAS; do
+          for FORMULA_FILE in $UPDATED_FORMULAS; do
+            FORMULA="prateek11rai/tap/$(basename "$FORMULA_FILE" .rb)"
             echo "=========================================================="
-            echo "==> Auditing $FORMULA with Homebrew..."
+            echo "==> Auditing $FORMULA ($FORMULA_FILE)..."
             echo "=========================================================="
             brew audit --strict "$FORMULA"
 
