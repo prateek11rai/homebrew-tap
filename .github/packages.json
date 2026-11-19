@@ -5,7 +5,7 @@
       "name": "antigravity-acp",
       "description": "Google Antigravity Agent Client Protocol (ACP) server daemon",
       "formula_path": "Formula/antigravity-acp/antigravity-acp.rb",
-      "current_version": "1.4.1",
+      "current_version": "1.5.0",
       "version_check": {
         "type": "cdn_url_probe",
         "url_template": "https://dl.google.com/agy-extensions/releases/macos/agy-acp-server-{version}-darwin-arm64.zip"
