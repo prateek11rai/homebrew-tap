@@ -124,6 +124,13 @@ Runs on a macOS GitHub Actions runner:
    ```
 3. **Direct Push to `main`:** If and only if all tests pass, the action auto-commits with `<package>: update to <version>` and pushes directly to `main` using GitHub Actions bot credentials.
 
+### Cask Bumper: `.github/workflows/bump-cask.yml`
+Separate from the formula bumper; casks are **not** listed in `.github/packages.json`.
+1. **`check` job (ubuntu, `contents: read`):** `.github/scripts/cask_check.py` (stdlib only, tests in `test_cask_check.py`) reads each `Casks/*.rb` `version` and GitHub release `url`, and queries `releases/latest`. A newer release qualifies only after `COOLDOWN_DAYS` (7). Casks whose url is not a GitHub release are skipped with a warning.
+2. **`bump` job (macOS, `contents: write`, only when something qualifies):** `brew bump-cask-pr --write-only --no-audit --no-style --version <v>`, then `brew style`, `brew audit --cask --strict --online` (never `--new`), `brew install --cask`, a zero-`com.apple.quarantine` assertion on every installed app (a rule for all casks in this tap), `brew uninstall --zap --cask`, and one `chore(casks): bump <token> to <version>` commit per cask, pushed to `main`.
+3. Manual runs take optional `cask` and `version` inputs (`version` forces a release and skips the cooldown). Inputs reach scripts only through `env:` and are validated.
+4. Runs Mondays and Thursdays at 07:17 UTC, in a `bump-cask` concurrency group.
+
 ---
 
 ## 6. Confidentiality & Public Repository Boundary
@@ -147,7 +154,7 @@ When adding a new package to the tap:
 4. Verify local syntax: `ruby -c Formula/<package-name>/<package-name>.rb`.
 5. Create `docs/formulae/<package-name>.md` (without hardcoding version numbers).
 6. Add single package row to the index table in `README.md`.
-7. Verify with `brew audit --strict Formula/<package-name>/<package-name>.rb`.
+7. Verify by tap name (path audits are disabled in current Homebrew): `brew audit --strict prateek11rai/tap/<package-name>`.
 
 ### Adding a Cask
 
@@ -156,6 +163,6 @@ Casks are GUI apps and follow Homebrew cask conventions, not the formula steps a
 2. Read the real bundle name, bundle id and `LSMinimumSystemVersion` from the downloaded app's `Info.plist`; base the `app`, `zap` and `depends_on` stanzas on those, and confirm the `zap` paths by launching the app once.
 3. Compute each arch's `sha256` from the downloaded release assets and cross-check them against the upstream digests.
 4. Use `postflight_steps` (not a `postflight` block) for post-install actions; Homebrew 7 deprecates the block form.
-5. Do **not** add casks to `.github/packages.json`: the bumper and workflow are formula-shaped. Document manual bump steps in the cask's doc instead.
+5. Do **not** add casks to `.github/packages.json` (formula-only). Casks whose `url` is a GitHub release download are bumped automatically by `bump-cask.yml`; other casks are skipped with a warning and need manual bumps. Document the automated flow and the manual fallback in the cask's doc.
 6. Create `docs/casks/<cask-name>.md` (evergreen) and add a row to the README "Casks" table.
 7. Verify by tap name: `brew style Casks/<cask-name>.rb`, `brew audit --cask --strict --online prateek11rai/tap/<cask-name>`, then a real `brew install --cask` and `brew uninstall --zap --cask`.
