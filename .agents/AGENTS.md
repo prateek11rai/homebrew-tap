@@ -92,18 +92,26 @@ Formulas are organized into package subdirectories under `Formula/`. Homebrew sc
 This repo includes a fully automated version bumper framework:
 
 ### Registry: `.github/packages.json`
-Every package managed by the bumper has an entry defining its artifact URL templates:
+Every package managed by the bumper has an entry like this (`current_version` is maintained by the bumper; `{version}` is substituted into every template):
 ```json
 {
-  "name": "antigravity-acp",
-  "formula_path": "Formula/antigravity-acp/antigravity-acp.rb",
-  "current_version": "1.4.1",
+  "name": "<package-name>",
+  "description": "<one-line description>",
+  "formula_path": "Formula/<package-name>/<package-name>.rb",
+  "current_version": "<x.y.z>",
+  "version_check": {
+    "type": "cdn_url_probe",
+    "url_template": "https://<cdn>/<path>-{version}-darwin-arm64.zip"
+  },
   "artifacts": {
-    "arm64": { "url_template": "...{version}..." },
-    "x86_64": { "url_template": "...{version}..." }
+    "darwin_arm64":  { "url_template": "...{version}..." },
+    "darwin_x86_64": { "url_template": "...{version}..." },
+    "linux_arm64":   { "url_template": "...{version}..." },
+    "linux_x86_64":  { "url_template": "...{version}..." }
   }
 }
 ```
+`darwin_arm64` and `darwin_x86_64` are required; the `linux_*` entries are optional. `version_check.url_template` is the URL probed for newer versions (falls back to `darwin_arm64`).
 
 ### Script: `.github/scripts/bump.py`
 * `--check`: read-only. Probes the vendor CDN (HTTP HEAD) for newer patch/minor/major versions and writes `updated=true|false` and `bumps=<json>` to `$GITHUB_OUTPUT`; downloads nothing and writes no files. With `--package` and `--version` it skips discovery.
