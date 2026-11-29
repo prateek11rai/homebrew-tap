@@ -11,6 +11,10 @@ Supports:
    - Probes vendor CDN via HTTP HEAD for patch/minor/major increments
    - Skips packages with no updates and continues to the rest
    - Handles multi-platform artifacts (macOS and Linux, ARM64 and x86_64)
+3. Read-only check (CI gate before the macOS bump job):
+   bump.py --check [--package <name> [--version <version>]]
+   - Same discovery as above, but downloads nothing and writes no files
+   - Writes updated=true|false and bumps=<json> to $GITHUB_OUTPUT
 """
 
 import argparse
@@ -21,6 +25,7 @@ import re
 import sys
 import urllib.request
 from pathlib import Path
+from typing import Callable, Dict, List, Optional
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 PACKAGES_FILE = REPO_ROOT / ".github" / "packages.json"
@@ -321,9 +326,39 @@ def bump_package(pkg_meta: dict, new_version: str, formula_path_override: str = 
     return updated
 
 
+def check_packages(
+    packages: List[dict],
+    only: str = "",
+    forced_version: str = "",
+    probe: Callable[[dict], Optional[str]] = probe_latest_version,
+) -> List[Dict[str, str]]:
+    """Report packages needing a bump without downloading artifacts or writing files."""
+    if only:
+        packages = [p for p in packages if p["name"] == only]
+        if not packages:
+            sys.exit(f"Error: Package '{only}' not found in packages.json")
+
+    bumps = []
+    for pkg in packages:
+        name = pkg["name"]
+        curr = pkg.get("current_version", "")
+        if forced_version:
+            print(f"[+] {name}: forced version {forced_version} (discovery skipped)")
+            bumps.append({"name": name, "current": curr, "latest": forced_version})
+            continue
+        new_ver = probe(pkg)
+        if new_ver and new_ver != curr:
+            print(f"[+] Update available for {name}: {curr} -> {new_ver}")
+            bumps.append({"name": name, "current": curr, "latest": new_ver})
+        else:
+            print(f"[-] No new version found for {name} (current {curr}). Up to date.")
+    return bumps
+
+
 def main():
     parser = argparse.ArgumentParser(description="Homebrew Tap Version Bumper")
     parser.add_argument("--auto", action="store_true", help="Auto-probe CDN and bump all packages with updates")
+    parser.add_argument("--check", action="store_true", help="Report available bumps only; no downloads or writes")
     parser.add_argument("--package", help="Package name defined in packages.json")
     parser.add_argument("--version", help="Explicit target version string (e.g. 1.4.2)")
     parser.add_argument("--formula-path", default="", help="Optional custom formula path")
@@ -336,6 +371,18 @@ def main():
         registry = json.load(f)
 
     packages = registry.get("packages", [])
+
+    if args.check:
+        if args.version and not args.package:
+            sys.exit("Error: --version requires --package")
+        bumps = check_packages(packages, args.package or "", args.version or "")
+        print(f"\n{len(bumps)} package(s) to bump: {json.dumps(bumps)}")
+        output_file = os.getenv("GITHUB_OUTPUT")
+        if output_file:
+            with open(output_file, "a", encoding="utf-8") as f:
+                f.write(f"updated={'true' if bumps else 'false'}\n")
+                f.write(f"bumps={json.dumps(bumps, separators=(',', ':'))}\n")
+        return
 
     any_updated = False
 
