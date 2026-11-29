@@ -38,6 +38,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Run script unit tests
+        run: python3 -m unittest discover -s .github/scripts
+
       - name: Run cask_check.py
         id: check
         env:
@@ -61,12 +64,13 @@ jobs:
             fi
             args+=(--version "$INPUT_VERSION")
           fi
-          python3 .github/scripts/cask_check.py "${args[@]}"
+          python3 .github/scripts/cask_check.py ${args[@]+"${args[@]}"}
 
   bump:
     name: Bump, test and push
     needs: check
     if: needs.check.outputs.count != '0'
+    # Floating label: GitHub moves it to new macOS images on its own.
     runs-on: macos-latest
     permissions:
       contents: write
