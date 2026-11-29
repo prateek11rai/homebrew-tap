@@ -75,6 +75,35 @@ class CheckPackagesTest(unittest.TestCase):
         self.assertEqual(bumps, [{"name": "tool", "current": "1.5.0", "latest": "1.7.0"}])
 
 
+class VersionedFormulaTemplateTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.base = self.root / "Formula" / "tool" / "tool.rb"
+        self.base.parent.mkdir(parents=True)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def generate(self, base_text: str) -> str:
+        self.base.write_text(base_text)
+        with mock.patch.object(bump, "REPO_ROOT", self.root), redirect_stdout(io.StringIO()):
+            path = bump.create_versioned_formula(self.base, "tool", "1.6", "1.6.0", "https://a", "a" * 64,
+                                                 "https://b", "b" * 64)
+        return path.read_text()
+
+    def test_reuses_capitalised_main_desc_and_modern_asserts(self) -> None:
+        text = self.generate('class Tool < Formula\n  desc "Tool server"\nend\n')
+        self.assertIn('desc "Tool server (1.6 branch)"', text)
+        self.assertIn('assert_path_exists bin/"agy_acp_server.par"', text)
+        self.assertIn('assert_path_exists bin/"localharness_external"', text)
+        self.assertNotIn("assert_predicate", text)
+        self.assertIn("class ToolAT16 < Formula", text)
+
+    def test_falls_back_to_capitalised_name(self) -> None:
+        self.assertIn('desc "Tool (1.6 branch)"', self.generate("class Tool < Formula\nend\n"))
+
+
 class MainCheckModeTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
