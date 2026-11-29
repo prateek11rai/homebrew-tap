@@ -1,0 +1,153 @@
+name: Bump Casks
+
+on:
+  schedule:
+    # Mondays 07:17 UTC, with Thursdays 07:17 UTC as a natural retry
+    - cron: '17 7 * * 1'
+    - cron: '17 7 * * 4'
+  workflow_dispatch:
+    inputs:
+      cask:
+        description: 'Cask token to check (leave empty for all casks)'
+        required: false
+        default: ''
+      version:
+        description: 'Force this version for the cask above (skips discovery and the release-age cooldown)'
+        required: false
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: bump-cask
+  cancel-in-progress: false
+
+jobs:
+  # Cheap Linux gate: weeks without an eligible release never queue a macOS runner.
+  check:
+    name: Check upstream releases
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      bumps: ${{ steps.check.outputs.bumps }}
+      count: ${{ steps.check.outputs.count }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Run cask_check.py
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INPUT_CASK: ${{ inputs.cask }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ -n "$INPUT_CASK" ]; then
+            if ! [[ "$INPUT_CASK" =~ ^[a-z0-9-]+$ ]]; then
+              echo "::error::cask must match ^[a-z0-9-]+\$"
+              exit 1
+            fi
+            args+=(--cask "$INPUT_CASK")
+          fi
+          if [ -n "$INPUT_VERSION" ]; then
+            if ! [[ "$INPUT_VERSION" =~ ^[0-9][0-9A-Za-z.+-]*$ ]]; then
+              echo "::error::version must match ^[0-9][0-9A-Za-z.+-]*\$"
+              exit 1
+            fi
+            args+=(--version "$INPUT_VERSION")
+          fi
+          python3 .github/scripts/cask_check.py "${args[@]}"
+
+  bump:
+    name: Bump, test and push
+    needs: check
+    if: needs.check.outputs.count != '0'
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # brew addresses casks by tap name only, so expose this checkout as the tap.
+      - name: Link checkout as the prateek11rai/tap tap
+        run: |
+          TAP_DIR="$(brew --repository)/Library/Taps/prateek11rai/homebrew-tap"
+          mkdir -p "$(dirname "$TAP_DIR")"
+          rm -rf "$TAP_DIR"
+          ln -s "$GITHUB_WORKSPACE" "$TAP_DIR"
+          brew tap | grep -qx 'prateek11rai/tap'
+          # Newer Homebrew refuses to load casks from untrusted non-official taps
+          if brew commands --quiet | grep -qx trust; then
+            brew trust --tap prateek11rai/tap
+          fi
+
+      - name: Bump, verify and commit each cask
+        env:
+          BUMPS: ${{ needs.check.outputs.bumps }}
+          GH_API_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          LIST="$RUNNER_TEMP/bumps.txt"
+          printf '%s' "$BUMPS" | python3 -c 'import json, sys; [print(b["token"], b["latest"]) for b in json.load(sys.stdin)]' > "$LIST"
+
+          while read -r TOKEN VERSION; do
+            if ! [[ "$TOKEN" =~ ^[a-z0-9-]+$ && "$VERSION" =~ ^[0-9][0-9A-Za-z.+-]*$ ]]; then
+              echo "::error::refusing unexpected bump entry"
+              exit 1
+            fi
+            CASK="prateek11rai/tap/$TOKEN"
+            CASK_FILE="Casks/$TOKEN.rb"
+            echo "::group::$TOKEN -> $VERSION"
+
+            # Rewrites version and every arch sha256 locally; no git, fork or PR actions.
+            brew bump-cask-pr --write-only --no-audit --no-style --version "$VERSION" "$CASK"
+            grep -Fxq "  version \"$VERSION\"" "$CASK_FILE"
+            if git status --porcelain | grep -v -F " $CASK_FILE" | grep -q .; then
+              echo "::error::bump touched files other than $CASK_FILE"
+              git status --porcelain
+              exit 1
+            fi
+
+            brew style "$CASK_FILE"
+            HOMEBREW_GITHUB_API_TOKEN="$GH_API_TOKEN" brew audit --cask --strict --online "$CASK"
+            brew install --cask "$CASK"
+
+            # Every cask in this tap must leave its apps without a quarantine attribute.
+            APPS="$RUNNER_TEMP/apps.txt"
+            brew info --cask --json=v2 "$CASK" \
+              | python3 -c 'import json, sys; [print(a.rsplit("/", 1)[-1]) for art in json.load(sys.stdin)["casks"][0]["artifacts"] for a in art.get("app", []) if isinstance(a, str)]' \
+              > "$APPS"
+            if [ ! -s "$APPS" ]; then
+              echo "::warning::$TOKEN has no app artifact; quarantine check skipped"
+            fi
+            while read -r APP; do
+              if [ ! -d "/Applications/$APP" ]; then
+                echo "::error::/Applications/$APP not found after install"
+                exit 1
+              fi
+              COUNT=$(xattr -lr "/Applications/$APP" | grep -c com.apple.quarantine || true)
+              echo "/Applications/$APP: $COUNT quarantine attribute(s)"
+              if [ "$COUNT" != "0" ]; then
+                echo "::error::$APP is still quarantined after install"
+                exit 1
+              fi
+            done < "$APPS"
+
+            brew uninstall --zap --cask "$CASK"
+
+            git add -- "$CASK_FILE"
+            git commit -m "chore(casks): bump $TOKEN to $VERSION"
+            echo "::endgroup::"
+          done < "$LIST"
+
+      - name: Push to main
+        run: git push origin HEAD:main
