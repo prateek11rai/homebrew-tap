@@ -106,30 +106,32 @@ Every package managed by the bumper has an entry defining its artifact URL templ
 ```
 
 ### Script: `.github/scripts/bump.py`
-* Downloads the vendor archives for `arm64` and `x86_64`.
-* Computes official `sha256` checksums.
-* Updates the target `.rb` formula with the new version, URLs, and checksums.
+* `--check`: read-only. Probes the vendor CDN (HTTP HEAD) for newer patch/minor/major versions and writes `updated=true|false` and `bumps=<json>` to `$GITHUB_OUTPUT`; downloads nothing and writes no files. With `--package` and `--version` it skips discovery.
+* `--auto` / `--package [--version] [--formula-path]`: downloads the vendor archives, computes official `sha256` checksums, and updates the target `.rb` formula with the new version, URLs and checksums.
 * Auto-creates new `@minor` branches if a new minor release is detected.
 * Updates `current_version` in `.github/packages.json`.
+* Offline tests: `python3 -m unittest discover -s .github/scripts` (`test_bump.py`).
 
 ### GitHub Actions: `.github/workflows/bump-formula.yml`
-Runs on a macOS GitHub Actions runner:
-1. Executes `.github/scripts/bump.py` with given inputs.
-2. Validates strict Homebrew standards and runs test suites:
+Runs Mondays and Thursdays at 05:43 UTC (Thursday is the retry slot) and on manual dispatch, in a `bump-formula` concurrency group. Top-level `permissions: {}`.
+1. **`check` job (ubuntu, `contents: read`):** validates the dispatch inputs (passed only through `env:`), then runs `bump.py --check`. A week with no new version stops here and never queues a macOS runner.
+2. **`bump-and-test` job (`macos-latest`, `contents: write`, only when `check` reports `updated=true`):** runs `bump.py` for real with the same inputs, links the checkout as the `prateek11rai/tap` tap and `brew trust`s it, then for every changed formula:
    ```bash
-   brew audit --strict "$FORMULA_PATH"
-   brew install --build-from-source "$FORMULA_PATH"
-   brew test "$FORMULA_PATH"
-   brew uninstall "$FORMULA_PATH"
+   brew audit --strict prateek11rai/tap/<formula>
+   brew install --build-from-source prateek11rai/tap/<formula>
+   brew test prateek11rai/tap/<formula>
+   brew uninstall prateek11rai/tap/<formula>
    ```
-3. **Direct Push to `main`:** If and only if all tests pass, the action auto-commits with `<package>: update to <version>` and pushes directly to `main` using GitHub Actions bot credentials.
+   Formulae are addressed by tap name, because current Homebrew rejects file paths.
+3. **Direct Push to `main`:** if and only if every check passes, it stages only `Formula/` and `.github/packages.json`, commits `chore(formulae): automated weekly version bump` as `github-actions[bot]`, and pushes to `main`.
+4. `macos-latest` is GitHub's floating label and moves to new macOS images on its own; don't pin a versioned label.
 
 ### Cask Bumper: `.github/workflows/bump-cask.yml`
 Separate from the formula bumper; casks are **not** listed in `.github/packages.json`.
 1. **`check` job (ubuntu, `contents: read`):** `.github/scripts/cask_check.py` (stdlib only, tests in `test_cask_check.py`) reads each `Casks/*.rb` `version` and GitHub release `url`, and queries `releases/latest`. A newer release qualifies only after `COOLDOWN_DAYS` (7). Casks whose url is not a GitHub release are skipped with a warning.
 2. **`bump` job (macOS, `contents: write`, only when something qualifies):** `brew bump-cask-pr --write-only --no-audit --no-style --version <v>`, then `brew style`, `brew audit --cask --strict --online` (never `--new`), `brew install --cask`, a zero-`com.apple.quarantine` assertion on every installed app (a rule for all casks in this tap), `brew uninstall --zap --cask`, and one `chore(casks): bump <token> to <version>` commit per cask, pushed to `main`.
 3. Manual runs take optional `cask` and `version` inputs (`version` forces a release and skips the cooldown). Inputs reach scripts only through `env:` and are validated.
-4. Runs Mondays and Thursdays at 07:17 UTC, in a `bump-cask` concurrency group.
+4. Runs Mondays and Thursdays at 07:17 UTC, in a `bump-cask` concurrency group. The `check` job runs the script unit tests first.
 
 ---
 

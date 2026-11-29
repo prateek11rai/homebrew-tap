@@ -75,10 +75,10 @@ brew bundle
 
 This repository uses a generic version bumper and CI testing workflow ([`.github/workflows/bump-formula.yml`](.github/workflows/bump-formula.yml)) powered by [`.github/packages.json`](.github/packages.json).
 
-When triggered:
-1. Vendor artifacts are downloaded and their SHA-256 checksums are calculated.
-2. The formula code files (`Formula/.../*.rb`) and package registry are updated.
-3. Strict Homebrew checks (`brew audit`, `brew install --build-from-source`, and `brew test`) run on macOS runners.
+It runs Mondays and Thursdays (the second slot is a retry). When triggered:
+1. A Linux job runs `bump.py --check`, which probes the vendor CDN without downloading or writing anything. If nothing is new, the run ends there and no macOS runner is used.
+2. Otherwise a macOS job downloads the vendor artifacts, calculates their SHA-256 checksums, and updates the formula files (`Formula/.../*.rb`) and package registry.
+3. Strict Homebrew checks (`brew audit --strict`, `brew install --build-from-source` and `brew test`, by tap name) run on the macOS runner.
 4. Verified changes are automatically committed directly to `main`. Documentation remains evergreen and untouched.
 
 Casks have their own workflow, [`.github/workflows/bump-cask.yml`](.github/workflows/bump-cask.yml). A Linux job checks each cask's upstream GitHub release, applying a 7-day release-age cooldown. Only when a release qualifies does a macOS job rewrite the cask, audit it, install it, assert the app is not quarantined, uninstall it, and push the bump to `main`.
