@@ -2,8 +2,9 @@ name: Bump Formula Version & Test
 
 on:
   schedule:
-    # Runs every Monday at 06:00 UTC (11:30 AM IST)
-    - cron: '0 6 * * 1'
+    # Mondays 05:43 UTC (11:13 IST), with Thursdays 05:43 UTC as a natural retry
+    - cron: '43 5 * * 1'
+    - cron: '43 5 * * 4'
   workflow_dispatch:
     inputs:
       package:
@@ -19,35 +20,118 @@ on:
         required: false
         default: ''
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: bump-formula
+  cancel-in-progress: false
 
 jobs:
-  bump-and-test:
-    runs-on: macos-latest
+  # Cheap Linux gate: weeks without a new version never queue a macOS runner.
+  check:
+    name: Check for new versions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      updated: ${{ steps.check.outputs.updated }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Run bump.py --check
+        id: check
+        env:
+          INPUT_PACKAGE: ${{ inputs.package }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_FORMULA_PATH: ${{ inputs.formula_path }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_PACKAGE" ] && ! [[ "$INPUT_PACKAGE" =~ ^[a-z0-9@.+-]+$ ]]; then
+            echo "::error::package must be 'auto' or match ^[a-z0-9@.+-]+\$"
+            exit 1
+          fi
+          if [ -n "$INPUT_VERSION" ] && ! [[ "$INPUT_VERSION" =~ ^[0-9][0-9A-Za-z.+-]*$ ]]; then
+            echo "::error::version must match ^[0-9][0-9A-Za-z.+-]*\$"
+            exit 1
+          fi
+          if [ -n "$INPUT_FORMULA_PATH" ]; then
+            if ! [[ "$INPUT_FORMULA_PATH" =~ ^Formula/[A-Za-z0-9@._+/-]+\.rb$ ]] || [[ "$INPUT_FORMULA_PATH" == *..* ]]; then
+              echo "::error::formula_path must match ^Formula/[A-Za-z0-9@._+/-]+\\.rb\$ and contain no '..'"
+              exit 1
+            fi
+            if [ ! -f "$INPUT_FORMULA_PATH" ]; then
+              echo "::error::formula_path does not exist"
+              exit 1
+            fi
+          fi
+
+          if [ -z "$INPUT_PACKAGE" ] || [ "$INPUT_PACKAGE" = "auto" ]; then
+            python3 .github/scripts/bump.py --check
+          elif [ -n "$INPUT_VERSION" ]; then
+            python3 .github/scripts/bump.py --check --package "$INPUT_PACKAGE" --version "$INPUT_VERSION"
+          else
+            python3 .github/scripts/bump.py --check --package "$INPUT_PACKAGE"
+          fi
+
+  bump-and-test:
+    name: Bump, test and push
+    needs: check
+    if: needs.check.outputs.updated == 'true'
+    # Floating label: GitHub moves it to new macOS images on its own.
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Run version bumper
         id: bumper
+        env:
+          INPUT_PACKAGE: ${{ inputs.package }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_FORMULA_PATH: ${{ inputs.formula_path }}
         run: |
-          if [ "${{ inputs.package }}" = "auto" ] || [ -z "${{ inputs.package }}" ]; then
+          set -euo pipefail
+          if [ -n "$INPUT_PACKAGE" ] && ! [[ "$INPUT_PACKAGE" =~ ^[a-z0-9@.+-]+$ ]]; then
+            echo "::error::package must be 'auto' or match ^[a-z0-9@.+-]+\$"
+            exit 1
+          fi
+          if [ -n "$INPUT_VERSION" ] && ! [[ "$INPUT_VERSION" =~ ^[0-9][0-9A-Za-z.+-]*$ ]]; then
+            echo "::error::version must match ^[0-9][0-9A-Za-z.+-]*\$"
+            exit 1
+          fi
+          if [ -n "$INPUT_FORMULA_PATH" ]; then
+            if ! [[ "$INPUT_FORMULA_PATH" =~ ^Formula/[A-Za-z0-9@._+/-]+\.rb$ ]] || [[ "$INPUT_FORMULA_PATH" == *..* ]]; then
+              echo "::error::formula_path must match ^Formula/[A-Za-z0-9@._+/-]+\\.rb\$ and contain no '..'"
+              exit 1
+            fi
+          fi
+
+          if [ -z "$INPUT_PACKAGE" ] || [ "$INPUT_PACKAGE" = "auto" ]; then
             python3 .github/scripts/bump.py --auto
-          elif [ -n "${{ inputs.version }}" ]; then
+          elif [ -n "$INPUT_VERSION" ]; then
             python3 .github/scripts/bump.py \
-              --package "${{ inputs.package }}" \
-              --version "${{ inputs.version }}" \
-              --formula-path "${{ inputs.formula_path }}"
+              --package "$INPUT_PACKAGE" \
+              --version "$INPUT_VERSION" \
+              --formula-path "$INPUT_FORMULA_PATH"
           else
-            python3 .github/scripts/bump.py --package "${{ inputs.package }}"
+            python3 .github/scripts/bump.py --package "$INPUT_PACKAGE"
           fi
 
       # brew audit/install/test reject file paths; formulae must be addressed
@@ -98,6 +182,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add .
+          git add -- Formula .github/packages.json
           git commit -m "chore(formulae): automated weekly version bump"
           git push origin main
