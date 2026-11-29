@@ -81,6 +81,8 @@ When triggered:
 3. Strict Homebrew checks (`brew audit`, `brew install --build-from-source`, and `brew test`) run on macOS runners.
 4. Verified changes are automatically committed directly to `main`. Documentation remains evergreen and untouched.
 
+Casks have their own workflow, [`.github/workflows/bump-cask.yml`](.github/workflows/bump-cask.yml). A Linux job checks each cask's upstream GitHub release, applying a 7-day release-age cooldown. Only when a release qualifies does a macOS job rewrite the cask, audit it, install it, assert the app is not quarantined, uninstall it, and push the bump to `main`.
+
 ---
 
 ## Repository Guide

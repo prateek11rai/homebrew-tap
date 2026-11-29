@@ -96,7 +96,19 @@ xattr -lr "/Applications/YouTube Music Desktop App.app" | grep -c com.apple.quar
 
 ## Bumping to a New Release
 
-This cask is not yet managed by the automated bumper (`.github/packages.json` only describes formulae). To bump it by hand:
+### Automated (default)
+
+The [`bump-cask.yml`](../../.github/workflows/bump-cask.yml) workflow keeps this cask current. Twice a week:
+
+1. A Linux job runs [`.github/scripts/cask_check.py`](../../.github/scripts/cask_check.py), which compares the cask's `version` with the upstream GitHub `releases/latest`. A newer release only qualifies once it has been public for **7 days** (release-age cooldown); until then the log says it is waiting.
+2. Only when a release qualifies, a macOS job runs `brew bump-cask-pr --write-only` to rewrite `version` and both `sha256` values, then `brew style`, `brew audit --cask --strict --online`, a real `brew install --cask`, a check that the installed app has no `com.apple.quarantine` attribute, and `brew uninstall --zap --cask`.
+3. If every step passes, it commits `chore(casks): bump ytmdesktop to <version>` and pushes to `main`. A normal `brew upgrade` then picks up the new version (the cask has no `auto_updates`, and the unsigned app cannot update itself).
+
+To bump on demand, run the workflow manually from the Actions tab with `cask` set to `ytmdesktop`. Also set `version` to force a specific release; that skips discovery and the cooldown.
+
+### Manual (fallback)
+
+Use this if the workflow fails, for example because the release changed the app bundle:
 
 1. Find the latest release: `brew livecheck --cask prateek11rai/tap/ytmdesktop`.
 2. Download both release zips and compute their checksums:
@@ -105,14 +117,14 @@ This cask is not yet managed by the automated bumper (`.github/packages.json` on
    ```
    Cross-check them against the `sha256:` digests shown on the GitHub release assets.
 3. Update `version` and both `sha256` values in `Casks/ytmdesktop.rb`.
-4. If the release changes the app bundle name, bundle identifier or minimum macOS version (`LSMinimumSystemVersion` in the app's `Info.plist`), update the `app`, `zap` and `depends_on` stanzas to match.
+4. If the release changes the app bundle name, bundle identifier or minimum macOS version (`LSMinimumSystemVersion` in the app's `Info.plist`), update the `app`, `zap` and `depends_on` stanzas to match. The workflow cannot do this part.
 5. Verify:
    ```bash
    brew style Casks/ytmdesktop.rb
    brew audit --cask --strict --online prateek11rai/tap/ytmdesktop
    brew install --cask prateek11rai/tap/ytmdesktop
    ```
-   `brew audit --new` also reports `Signature verification failed` because of the missing notarisation. That is expected for this cask and is the reason it lives in this tap.
+   `brew audit --new` also reports `Signature verification failed` because of the missing notarisation. That is expected for this cask and is the reason it lives in this tap. The workflow never runs `--new`.
 
 ---
 
