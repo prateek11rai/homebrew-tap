@@ -1,5 +1,5 @@
 class AntigravityAcpAT15 < Formula
-  desc "antigravity-acp (1.5 branch)"
+  desc "Antigravity Agent Client Protocol (ACP) server (1.5 branch)"
   homepage "https://antigravity.google"
   version "1.5.0"
 
@@ -32,7 +32,7 @@ class AntigravityAcpAT15 < Formula
   end
 
   test do
-    assert_predicate bin/"agy_acp_server.par", :exist?
-    assert_predicate bin/"localharness_external", :exist?
+    assert_path_exists bin/"agy_acp_server.par"
+    assert_path_exists bin/"localharness_external"
   end
 end

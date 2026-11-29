@@ -118,6 +118,13 @@ def update_formula(
     return False
 
 
+def versioned_desc(base_formula: Path, pkg_name: str, minor_tag: str) -> str:
+    """Reuse the main formula's desc (audit wants a capitalised one) plus the branch."""
+    match = re.search(r'^\s*desc\s+"([^"]+)"', base_formula.read_text(encoding="utf-8"), re.MULTILINE)
+    base = match.group(1) if match else pkg_name[:1].upper() + pkg_name[1:]
+    return f"{base} ({minor_tag} branch)"
+
+
 def create_versioned_formula(
     base_formula: Path,
     pkg_name: str,
@@ -152,8 +159,9 @@ def create_versioned_formula(
     end
   end"""
 
+    desc = versioned_desc(base_formula, pkg_name, minor_tag)
     code = f"""class {class_name} < Formula
-  desc "{pkg_name} ({minor_tag} branch)"
+  desc "{desc}"
   homepage "https://antigravity.google"
   version "{new_version}"
 
@@ -176,8 +184,8 @@ def create_versioned_formula(
   end
 
   test do
-    assert_predicate bin/"agy_acp_server.par", :exist?
-    assert_predicate bin/"localharness_external", :exist?
+    assert_path_exists bin/"agy_acp_server.par"
+    assert_path_exists bin/"localharness_external"
   end
 end
 """

@@ -33,7 +33,7 @@ class AntigravityAcpAT14 < Formula
   end
 
   test do
-    assert_predicate bin/"agy_acp_server.par", :exist?
-    assert_predicate bin/"localharness_external", :exist?
+    assert_path_exists bin/"agy_acp_server.par"
+    assert_path_exists bin/"localharness_external"
   end
 end
