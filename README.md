@@ -42,7 +42,9 @@ brew install prateek11rai/<formula>
 
 ### Casks
 
-*(None currently. Future GUI applications will be placed under [`Casks/`](Casks/))*
+| Cask | Description | Documentation |
+| :--- | :--- | :--- |
+| **`ytmdesktop`** | YouTube Music Desktop App (unnotarised upstream; quarantine cleared on install) | [Documentation](docs/casks/ytmdesktop.md) |
 
 ---
 
@@ -56,6 +58,9 @@ tap "prateek11rai/tap"
 
 # Formula
 brew "antigravity-acp"
+
+# Cask
+cask "ytmdesktop"
 ```
 
 Apply changes on any machine with:
