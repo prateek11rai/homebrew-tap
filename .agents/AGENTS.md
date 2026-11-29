@@ -34,12 +34,12 @@ homebrew-tap/
 │       ├── <package-name>.rb        # Default / latest stable formula (symlinked to bin)
 │       └── <package-name>@<ver>.rb  # Pinned minor versioned formula (marked keg_only)
 ├── Casks/                           # GUI macOS applications (.app bundles, DMGs, PKGs)
-│   └── <cask-name>.rb               # (Reserved for future casks)
+│   └── <cask-name>.rb               # One file per cask, flat (e.g. ytmdesktop.rb)
 ├── docs/                            # In-depth package documentation
 │   ├── formulae/
 │   │   └── <package-name>.md        # Architecture, upstream CDN patterns, verification, client setup
 │   └── casks/
-│       └── <cask-name>.md           # (Reserved for future cask docs)
+│       └── <cask-name>.md           # App, trade-offs, install/uninstall, manual bump steps
 ├── .gitignore                       # Standard Homebrew tap ignores
 └── README.md                        # Lean public entrypoint: tap instructions, package list, dotfiles setup
 ```
@@ -148,3 +148,14 @@ When adding a new package to the tap:
 5. Create `docs/formulae/<package-name>.md` (without hardcoding version numbers).
 6. Add single package row to the index table in `README.md`.
 7. Verify with `brew audit --strict Formula/<package-name>/<package-name>.rb`.
+
+### Adding a Cask
+
+Casks are GUI apps and follow Homebrew cask conventions, not the formula steps above:
+1. Create `Casks/<cask-name>.rb` (flat, no subfolder). Check the token is free first: `brew info --cask <token>`.
+2. Read the real bundle name, bundle id and `LSMinimumSystemVersion` from the downloaded app's `Info.plist`; base the `app`, `zap` and `depends_on` stanzas on those, and confirm the `zap` paths by launching the app once.
+3. Compute each arch's `sha256` from the downloaded release assets and cross-check them against the upstream digests.
+4. Use `postflight_steps` (not a `postflight` block) for post-install actions; Homebrew 7 deprecates the block form.
+5. Do **not** add casks to `.github/packages.json`: the bumper and workflow are formula-shaped. Document manual bump steps in the cask's doc instead.
+6. Create `docs/casks/<cask-name>.md` (evergreen) and add a row to the README "Casks" table.
+7. Verify by tap name: `brew style Casks/<cask-name>.rb`, `brew audit --cask --strict --online prateek11rai/tap/<cask-name>`, then a real `brew install --cask` and `brew uninstall --zap --cask`.
