@@ -37,6 +37,7 @@ brew install prateek11rai/<formula>
 | Formula | Description | Documentation |
 | :--- | :--- | :--- |
 | **`antigravity-acp`** | Google Antigravity Agent Client Protocol (ACP) server daemon | [Documentation](docs/formulae/antigravity-acp.md) |
+| **`mtkclient`** | MediaTek flashing and partition backup tool (command-line only) | [Documentation](docs/formulae/mtkclient.md) |
 
 *(Version-pinned streams like `<formula>@<version>` are available for supported packages; see individual package documentation).*
 
